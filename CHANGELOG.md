@@ -5,6 +5,15 @@ tooling. The version is set in one place, `install.sh`, and is written to
 `/etc/siem-install/vars.sh` on the guest so a diagnostic can always say which
 build produced it.
 
+## 1.4 — file changes where you look for them
+
+- **WASP's file-change alerts were missing from the file integrity pages.** Those
+  pages show alerts in the group `syscheck`, and a rule does not inherit the group
+  of the rule it extends. The alerts were there, under the general events only.
+- IPv6 neighbour and router messages dropped by a VM's firewall raise no alert.
+- Version 5.0 is a new deployment, not an upgrade, and does not load these rules. This
+  installer stays on 4.14; do not follow the dashboard's "new release" notice.
+
 ## 1.3 — what the first real install found
 
 Built with 1.2 on a Proxmox node, with a WASP 10.63 VM connected to it. 12 sample

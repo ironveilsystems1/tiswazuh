@@ -24,4 +24,5 @@ t 100112 "wp-admin page opened"     "$A \"GET /wp-admin/plugins.php HTTP/1.1\" 2
 t 31108  "admin-ajax stays quiet"   "$A \"GET /wp-admin/admin-ajax.php HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\""
 t 100110 "admin path denied"        '[Thu Dec 24 09:14:03.123456 2026] [authz_core:error] [pid 42] [client 203.0.113.9:55000] AH01630: client denied by server configuration: /var/www/html/wp-admin/index.php'
 t 100170 "outbound drop"            'Dec 24 09:14:03 wp01 kern.warn kernel: [ 100.1] nft-egress-drop IN= OUT=eth0 SRC=10.20.110.12 DST=198.51.100.7 LEN=60 PROTO=TCP SPT=40000 DPT=6667'
+t 100172 "IPv6 housekeeping is quiet" 'Dec 24 09:14:03 wp01 kern.warn kernel: [ 100.1] nft-egress-drop IN= OUT=eth0 SRC=fe80::1 DST=ff02:0000:0000:0000:0000:0000:0000:0002 LEN=56 PROTO=ICMPv6 TYPE=133 CODE=0'
 exit $bad
