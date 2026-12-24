@@ -32,6 +32,7 @@ IMAGE_REPO="docker.io/wazuh/wazuh-agent"
 IMAGE_TAG=""            # a full version (4.14.12). Wazuh publishes no "4.14" tag.
 CTR="wazuh-agent"
 PINFILE="/etc/wasp-siem-agent.digest"
+CONFDIR="/etc/wasp-siem-agent"
 WP_ROOT="/home/wpuser/wp"
 
 say()  { printf '  %s\n' "$*"; }
@@ -117,10 +118,36 @@ do_install() {
   # new agent and the old one goes stale. Podman populates an empty named
   # volume from the image, so a first run still gets the shipped defaults.
   #
-  # The trade-off, stated because it bites later: a new image's ossec.conf
-  # will not replace the one in the volume. That is tolerable here because the
-  # collection config comes from the manager's shared group config, not from
-  # the local file. 'remove' deletes the volumes if you want a clean slate.
+  # The agent's own config, copied in at each start. Only how to reach the
+  # manager: what to collect comes from the manager's group config. The image's
+  # own file would grade the container as if it were this VM until that arrives.
+  mkdir -p "$CONFDIR/etc"
+  cat > "$CONFDIR/etc/ossec.conf" <<'CONF'
+<ossec_config>
+  <client>
+    <server>
+      <address>CHANGE_MANAGER_IP</address>
+      <port>CHANGE_MANAGER_PORT</port>
+      <protocol>tcp</protocol>
+    </server>
+    <notify_time>20</notify_time>
+    <time-reconnect>60</time-reconnect>
+    <auto_restart>yes</auto_restart>
+    <enrollment>
+      <enabled>yes</enabled>
+      <manager_address>CHANGE_ENROLL_IP</manager_address>
+      <port>CHANGE_ENROLL_PORT</port>
+      <agent_name>CHANGE_AGENT_NAME</agent_name>
+      <groups>CHANGE_AGENT_GROUP</groups>
+      <authorization_pass_path>etc/authd.pass</authorization_pass_path>
+    </enrollment>
+  </client>
+  <rootcheck><disabled>yes</disabled></rootcheck>
+  <sca><enabled>no</enabled></sca>
+  <wodle name="syscollector"><disabled>yes</disabled></wodle>
+  <active-response><disabled>yes</disabled></active-response>
+</ossec_config>
+CONF
   podman volume create wazuh-agent-etc   >/dev/null 2>&1 || true
   podman volume create wazuh-agent-queue >/dev/null 2>&1 || true
 
@@ -143,6 +170,7 @@ do_install() {
     -e WAZUH_AGENT_NAME="$NAME" \
     -e WAZUH_AGENT_GROUP="$GROUP" \
     --secret wazuh-enrol,type=env,target=WAZUH_REGISTRATION_PASSWORD \
+    -v "$CONFDIR:/wazuh-config-mount:ro" \
     -v wazuh-agent-etc:/var/ossec/etc \
     -v wazuh-agent-queue:/var/ossec/queue
 
@@ -176,12 +204,25 @@ RC
   # Wait for the answer instead of describing where to look for it.
   i=0
   while [ $i -lt 24 ]; do
-    [ "$(_state)" = connected ] && { ok "connected to ${MANAGER} as ${NAME}"; do_test; return 0; }
+    [ "$(_state)" = connected ] && _reading && {
+      ok "connected to ${MANAGER} as ${NAME}, and reading this VM's events"; sleep 3; do_test; return 0; }
     i=$((i+1)); sleep 5
   done
+  [ "$(_state)" = connected ] && die "connected, but not reading wasp-events.log: does the group '${GROUP}' exist on the manager?"
+  if podman exec "$CTR" grep -q 'Duplicate agent name' /var/ossec/logs/ossec.log 2>/dev/null; then
+    die "the SIEM already has an agent called ${NAME} that was connected within the last hour, and will not
+        let another take its name. If this VM was rebuilt, remove the old record on the SIEM:
+          /var/ossec/bin/manage_agents -l      (find its number)
+          /var/ossec/bin/manage_agents -r <number>
+        then:  rc-service wazuh-agent restart"
+  fi
   podman logs --tail 15 "$CTR" 2>&1 | sed 's/^/    /'
   die "the agent started but did not connect in two minutes; its last lines are above"
 }
+
+# The manager's config has arrived and the event file is open. Before that, an
+# event written now would be missed.
+_reading() { podman exec "$CTR" grep -q "Analyzing file: '/host/wp/logs/wasp-events.log'" /var/ossec/logs/ossec.log 2>/dev/null; }
 
 _state() { podman exec "$CTR" sed -n "s/^status='\(.*\)'/\1/p" /var/ossec/var/run/wazuh-agentd.state 2>/dev/null; }
 
@@ -216,7 +257,7 @@ do_remove() {
   podman secret rm wazuh-enrol >/dev/null 2>&1 || true
   command -v wp-hardening.sh >/dev/null 2>&1 && wp-hardening.sh siem-deny >/dev/null 2>&1 || true
   rc-update del wazuh-agent default >/dev/null 2>&1 || true
-  rm -f /etc/init.d/wazuh-agent
+  rm -f /etc/init.d/wazuh-agent; rm -rf "$CONFDIR"
   say "Volumes kept, so a re-install keeps this agent's identity."
   say "To discard it too:  podman volume rm wazuh-agent-etc wazuh-agent-queue"
   say "Then remove the record on the SIEM:  /var/ossec/bin/manage_agents"

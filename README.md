@@ -112,8 +112,8 @@ Before running the installer:
 On the Proxmox node:
 
 ```sh
-git clone https://github.com/ironveilsystems1/tiswazuh
-cd tiswazuh
+mkdir -p tiswazuh && cd tiswazuh &&
+curl -fsSL https://github.com/ironveilsystems1/tiswazuh/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 &&
 bash install.sh
 ```
 

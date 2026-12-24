@@ -17,7 +17,7 @@ ok "installation assistant fetched (stream ${WAZUH_STREAM})"
 # -a is all-in-one; -i skips the health check, which on a 4 vCPU guest fails on
 # a core count Wazuh itself documents as sufficient for this tier.
 if [ ! -f /var/lib/siem/.wazuh-installed ]; then
-  bash ./wazuh-install.sh -a -i 2>&1 | sed 's/^/    /' \
+  bash ./wazuh-install.sh -a -i 2>&1 | sed 's/^/    /; s/Password: .*/Password: (in \/root\/siem-credentials.txt)/' \
     || die "wazuh-install.sh failed — see ${LOG} and /var/log/wazuh-install.log"
   touch /var/lib/siem/.wazuh-installed
 fi

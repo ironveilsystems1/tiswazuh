@@ -32,6 +32,9 @@ grep -q 'os-release' lib/04-payload-inject.sh; ok "$([ $? = 0 ] && echo 1)" "the
 m=""; for t in $(grep -rhoE 'siem-[a-z-]+\.sh' payload/stages | grep -v wasp-siem | sort -u); do [ -f "payload/bin/$t" ] || m="$m $t"; done; ok "$([ -z "$m" ] && echo 1)" "every tool the stages call exists" "$m"
 
 # Branding: applied twice, one block, no second 'branding' key.
+# The disk name keeps its colon (raid5-ssd:vm-105-disk-1).
+_x=$(sed -n 's/^_disk=\$(\(.*\))$/\1/p' lib/05-vm-create-and-start.sh)
+ok "$([ "$(VMID=1 bash -c "qm() { printf 'scsihw: x\nunused0: raid5-ssd:vm-1-disk-1\n'; }; $_x")" = raid5-ssd:vm-1-disk-1 ] && echo 1)" "the imported disk's name is read whole"
 python3 - <<'PY' && ok 1 "branding config stays valid YAML with one branding key" || ok 0 "branding config"
 import re,subprocess,sys,tempfile,os
 s=open('payload/bin/siem-brand.sh').read(); code=re.search(r"<<'PY'\n(.*?)\nPY\n",s,re.S).group(1)
@@ -48,7 +51,7 @@ echo "podman $*" >> "$L"
 case "$*" in *RepoDigests*) echo docker.io/wazuh/wazuh-agent@sha256:abc ;; *agentd.state*) echo connected ;; "secret create"*) cat > "$L.pw" ;; esac
 P
 printf '#!/bin/sh\necho "$0 $*" >> "$L"\n' | tee "$T/b/wp-hardening.sh" "$T/b/wasp-event.sh" "$T/b/rc-update" > "$T/b/nc"; chmod +x "$T/b/"*
-sed "s#/etc/init.d/#$T/i/#g; s#^PINFILE=.*#PINFILE=$T/pin#; s#^WP_ROOT=.*#WP_ROOT=$T/wp#; s#\"\$(id -u)\" -eq 0#1 = 1#" agent/wasp/wasp-siem-agent.sh > "$T/a.sh"
+sed "s#/etc/init.d/#$T/i/#g; s#^PINFILE=.*#PINFILE=$T/pin#; s#^WP_ROOT=.*#WP_ROOT=$T/wp#; s#^CONFDIR=.*#CONFDIR=$T/conf#; s#sleep [35]#:#; s#\"\$(id -u)\" -eq 0#1 = 1#" agent/wasp/wasp-siem-agent.sh > "$T/a.sh"
 SHX=sh; command -v busybox >/dev/null 2>&1 && SHX="busybox sh"
 o=$(printf 'S3cret\n' | L=$T/log PATH="$T/b:$PATH" $SHX "$T/a.sh" install --manager 10.0.0.9 --name wp01 --version 4.14.12 2>&1); rc=$?
 ok "$([ $rc = 0 ] && grep -q 'WAZUH_MANAGER_SERVER=10.0.0.9' "$T/log" && grep -q 'siem-allow 10.0.0.9' "$T/log" && ! grep -q S3cret "$T/log" && [ "$(cat "$T/log.pw")" = S3cret ] && grep -q '@sha256:abc' "$T/pin" && echo 1)" "the agent installs, pinned, with the password out of sight" "$o"

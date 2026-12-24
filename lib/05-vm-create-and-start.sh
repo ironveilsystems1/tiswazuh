@@ -32,7 +32,7 @@ msg_ok "VM ${VMID} created"
 
 qm set "$VMID" --efidisk0 "${STORAGE}:0,efitype=4m,pre-enrolled-keys=0" >/dev/null
 qm importdisk "$VMID" "$WORK_IMG" "$STORAGE" >/dev/null
-_disk=$(qm config "$VMID" | awk -F': *' '/^unused0:/ {print $2}')
+_disk=$(qm config "$VMID" | sed -n 's/^unused0: //p')
 [ -n "$_disk" ] || msg_err "Disk import produced no unused0 entry; check 'qm config ${VMID}'."
 qm set "$VMID" --scsi0 "${_disk},discard=on,iothread=1,ssd=1" >/dev/null
 qm set "$VMID" --boot "order=scsi0" >/dev/null

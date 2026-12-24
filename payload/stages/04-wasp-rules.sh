@@ -12,10 +12,14 @@ install -d -m 0750 -o wazuh -g wazuh /var/ossec/etc/shared/wasp 2>/dev/null || t
 cat > /var/ossec/etc/shared/wasp/agent.conf <<'AGENTCONF'
 <agent_config>
 
-  <!-- Every WASP security event, one JSON object per line. The main source. -->
+  <!-- Every WASP security event, one JSON object per line. The main source.
+       only-future-events no: after a restart the agent carries on where it
+       stopped. By default it skips what was written meanwhile, and the minutes
+       around a reboot are the ones worth seeing. -->
   <localfile>
     <log_format>json</log_format>
     <location>/host/wp/logs/wasp-events.log</location>
+    <only-future-events>no</only-future-events>
   </localfile>
 
   <!-- Apache. The first field is the real visitor, not the reverse proxy. -->
@@ -32,6 +36,7 @@ cat > /var/ossec/etc/shared/wasp/agent.conf <<'AGENTCONF'
   <localfile>
     <log_format>syslog</log_format>
     <location>/host/log/messages</location>
+    <only-future-events>no</only-future-events>
   </localfile>
 
   <!-- wp-content is where a backdoor lands. -->

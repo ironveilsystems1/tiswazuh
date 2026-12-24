@@ -63,7 +63,7 @@ if [ ! -d "$BRAND_PACK" ]; then
 fi
 _missing=""
 for f in app-logo.png app-logo-dark.png healthcheck.png loading.png loading-dark.png \
-         reports.png mark-square.png favicon-32.png brand.env; do
+         reports.png mark-square.png favicon-32.png logo-full.png login-bg.svg brand.env; do
   [ -f "${BRAND_PACK}/${f}" ] || _missing="${_missing} ${f}"
 done
 if [ -n "$_missing" ]; then

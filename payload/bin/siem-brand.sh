@@ -26,6 +26,9 @@ SRC=${SRC:-/opt/siem/branding}
 OSD_YML=/etc/wazuh-dashboard/opensearch_dashboards.yml
 ASSET_DIR=/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom/images
 WAZUH_YML=/usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+# The login page's background and button colour are files inside the dashboard.
+CORE_DIR=/usr/share/wazuh-dashboard/src/core/server/core_app/assets
+LOGIN_BG=${CORE_DIR}/wazuh_login_bg.svg
 
 # Relative, not absolute. An absolute URL built from the FQDN breaks the moment
 # someone reaches the dashboard by address instead of name, or before the DNS
@@ -49,13 +52,13 @@ need_root() { [ "$(id -u)" -eq 0 ] || { bad "run as root"; exit 1; }; }
 do_apply() {
   need_root
   [ -d "$SRC" ] || { bad "no branding pack at ${SRC}"; exit 1; }
-  [ -d "$(dirname "$ASSET_DIR")" ] || { bad "wazuh-dashboard is not installed"; exit 1; }
+  [ -d "${ASSET_DIR%/custom/images}" ] || { bad "wazuh-dashboard is not installed"; exit 1; }
 
   install -d -m 0755 "$ASSET_DIR"
   local n=0
   for f in app-logo.png app-logo-dark.png healthcheck.png healthcheck-dark.png \
            loading.png loading-dark.png reports.png mark-square.png \
-           mark-square-dark.png favicon-32.png favicon-64.png; do
+           mark-square-dark.png favicon-32.png favicon-64.png logo-full.png; do
     [ -f "${SRC}/${f}" ] || continue
     # Wazuh rejects an asset over 1 MB without saying so in the UI.
     if [ "$(stat -c %s "${SRC}/${f}")" -gt 1000000 ]; then
@@ -95,17 +98,35 @@ opensearchDashboards.branding:
   faviconUrl: "{base}/favicon-32.png"
   applicationTitle: "{title}"
   useExpandedHeader: false
+# The login box has a logo setting of its own.
+opensearch_security.ui.basicauth.login.brandimage: "{base}/logo-full.png"
 {END}
 """
 s = open(path).read()
 s = re.sub(r"\n*" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", s, flags=re.S)
 # A key given twice stops the dashboard from starting, so any other branding
 # section goes first.
+s = re.sub(r"^opensearch_security\.ui\.basicauth\.login\.brandimage:[^\n]*\n", "", s, flags=re.M)
 s = re.sub(r"^opensearchDashboards\.branding[^\n]*\n(?:[ \t]+[^\n]*\n)*", "", s, flags=re.M)
 s = s.rstrip("\n") + "\n\n" + block
 open(path, "w").write(s)
 PY
   ok "opensearch_dashboards.yml branding block written"
+
+  # The login page. Before sign-in it shows none of the settings above.
+  if [ -f "${SRC}/login-bg.svg" ] && [ -f "$LOGIN_BG" ]; then
+    [ -f "${LOGIN_BG}.pre-brand" ] || cp -a "$LOGIN_BG" "${LOGIN_BG}.pre-brand"
+    cat "${SRC}/login-bg.svg" > "$LOGIN_BG"
+    for f in "$CORE_DIR"/*.css; do
+      grep -q 'wz-login' "$f" || continue
+      sed -i '/siem-brand begin/,/siem-brand end/d' "$f"
+      printf '/* siem-brand begin */\n.wz-login{background-position:center!important}\n.wz-login .btn-login{background-color:%s!important;border-color:%s!important}\n/* siem-brand end */\n' \
+        "${BRAND_BUTTON:-#303033}" "${BRAND_BUTTON:-#303033}" >> "$f"
+    done
+    ok "login page: background, logo and button"
+  else
+    warn "login page background not replaced (no login-bg.svg in the pack, or the dashboard moved its file)"
+  fi
 
   # The Wazuh app's own logo settings. Wazuh flags these in-file settings for
   # deprecation and points at Dashboard management > App Settings instead, so
@@ -160,6 +181,13 @@ do_status() {
   [ "$missing" -eq 0 ] || rc=1
 
   if systemctl is-active --quiet wazuh-dashboard; then
+    if curl -sk https://127.0.0.1/ui/wazuh_login_bg.svg 2>/dev/null | cmp -s - "${SRC}/login-bg.svg" \
+       && grep -q '^opensearch_security.ui.basicauth.login.brandimage' "$OSD_YML" \
+       && [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1${URL_BASE}/logo-full.png")" = 200 ]; then
+      ok "the login page carries the brand"
+    else
+      bad "the login page still shows Wazuh's own background or logo"; rc=1
+    fi
     local code
     code=$(curl -sk -o /dev/null -w '%{http_code}' \
             "https://127.0.0.1/plugins/wazuh/assets/custom/images/app-logo.png" 2>/dev/null || echo 000)
@@ -180,6 +208,8 @@ do_revert() {
   need_root
   [ -f "${OSD_YML}.pre-brand" ] && cp -a "${OSD_YML}.pre-brand" "$OSD_YML" && ok "opensearch_dashboards.yml restored"
   [ -f "${WAZUH_YML}.pre-brand" ] && cp -a "${WAZUH_YML}.pre-brand" "$WAZUH_YML" && ok "wazuh.yml restored"
+  [ -f "${LOGIN_BG}.pre-brand" ] && cp -a "${LOGIN_BG}.pre-brand" "$LOGIN_BG" && ok "login page restored"
+  sed -i '/siem-brand begin/,/siem-brand end/d' "$CORE_DIR"/*.css 2>/dev/null || true
   rm -rf "$ASSET_DIR" && ok "custom assets removed"
   systemctl restart wazuh-dashboard
   ok "wazuh-dashboard restarted with stock branding"

@@ -5,6 +5,27 @@ tooling. The version is set in one place, `install.sh`, and is written to
 `/etc/siem-install/vars.sh` on the guest so a diagnostic can always say which
 build produced it.
 
+## 1.3 — what the first real install found
+
+Built with 1.2 on a Proxmox node, with a WASP 10.63 VM connected to it. 12 sample
+lines each raise the right alert, and `siem-validate.sh` passes 20 of 20.
+
+- **The build stopped at the disk**: the name `raid5-ssd:vm-105-disk-1` was cut at
+  the colon.
+- **Branding stopped the install** on Wazuh 4.14.12, which no longer has the
+  `custom` folder beforehand.
+- **The login page still showed Wazuh's logo and blue background.** It has settings
+  of its own. It now has the pack's logo, `login-bg.svg` and button colour, and
+  `siem-brand.sh status` checks that page.
+- **Events written while an agent restarts were lost**, the minutes around a reboot
+  included. The agent now carries on where it stopped.
+- Wazuh's installer prints the admin password, and it went into
+  `/var/log/siem-install.log`. It is masked, and the log is 0600.
+- `wasp-siem-agent.sh`: waits until the VM's events are being read before it sends
+  the test event; no longer grades its own container against a CIS benchmark on
+  first start; says what to do when the SIEM refuses a name still in use.
+- The download command no longer needs `git`, which Proxmox does not have.
+
 ## 1.2 — made to finish, and to collect what WASP writes
 
 Read against Wazuh 4.14's own code before a first real install. 1.1 could not

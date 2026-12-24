@@ -11,7 +11,7 @@ import os, sys, glob
 
 REQUIRED = ["app-logo.png", "app-logo-dark.png", "healthcheck.png",
             "loading.png", "loading-dark.png", "reports.png",
-            "mark-square.png", "favicon-32.png", "brand.env"]
+            "mark-square.png", "favicon-32.png", "logo-full.png", "login-bg.svg", "brand.env"]
 EXPECT = {"app-logo.png": (300, 70), "app-logo-dark.png": (300, 70),
           "healthcheck.png": (300, 70), "loading.png": (300, 70),
           "loading-dark.png": (300, 70), "reports.png": (190, 40),

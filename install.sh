@@ -19,9 +19,9 @@ set -euo pipefail
 # the guest, and reported by siem-validate.sh. A diagnostic that cannot say
 # which build produced it cannot be reasoned about: WASP learned that the
 # expensive way, with two VMs of different vintages and the same symptom.
-SIEM_RELEASE="1.2"
-SIEM_VERSION="1.2"
-SIEM_VERSION_NOTE="Reads WASP security events, enrols agents that connect, keeps 90 days, and stops when a step fails"
+SIEM_RELEASE="1.3"
+SIEM_VERSION="1.3"
+SIEM_VERSION_NOTE="Installed on a real node: branded login page, nothing lost around a reboot, and every fault the first install found"
 
 # Wazuh major stream. The installer pins the stream, not the patch: Wazuh's
 # own install script resolves the newest patch within it, and pinning a patch

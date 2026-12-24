@@ -18,6 +18,7 @@ LOG=/var/log/siem-install.log
 . /etc/siem-install/vars.sh
 
 mkdir -p "$STATE_DIR"
+chmod 600 "$LOG" 2>/dev/null || true
 
 hdr()  { printf '\n══ %s ══ %s\n' "$1" "$(date -u +%H:%M:%S)"; }
 ok()   { printf '  ok    %s\n' "$1"; }
