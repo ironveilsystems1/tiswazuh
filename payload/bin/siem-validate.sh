@@ -8,7 +8,7 @@
 #
 #   siem-validate.sh                 everything
 #   siem-validate.sh --section web   one area
-#   sections: services ports indexer agents branding retention backup
+#   sections: services ports indexer agents rules branding retention backup
 # =============================================================================
 set -uo pipefail
 
@@ -107,7 +107,7 @@ fi
 # ── agents ───────────────────────────────────────────────────────────────────
 if want agents; then
   hdr "Agents"
-  _l=$(/var/ossec/bin/agent_control -l 2>/dev/null)
+  _l=$(/var/ossec/bin/agent_control -l 2>/dev/null | grep -v 'ID: 000')
   _a=$(printf '%s' "$_l" | grep -c 'Active')
   _d=$(printf '%s' "$_l" | grep -c 'Disconnected')
   _n=$(printf '%s' "$_l" | grep -c 'Never connected')
@@ -123,6 +123,13 @@ if want agents; then
   else fail "authd has no password" \
             "Any host that can reach 1515 can enrol itself." \
             "Re-run stage 03, or write /var/ossec/etc/authd.pass (0640 root:wazuh)"; fi
+fi
+
+# ── rules ────────────────────────────────────────────────────────────────────
+if want rules; then
+  hdr "WASP rules"
+  if out=$(/usr/local/bin/siem-rules-test.sh 2>&1); then pass "$(printf '%s\n' "$out" | grep -c '  ok') sample lines each raise the right alert"
+  else printf '%s\n' "$out" | grep FAIL; fail "a WASP rule does not match" "" "siem-rules-test.sh"; fi
 fi
 
 # ── branding ─────────────────────────────────────────────────────────────────
@@ -147,7 +154,11 @@ if want retention; then
   _pw=${_pw:-$(awk -F"'" '/indexer_password/ {print $2; exit}' /root/wazuh-install-files/wazuh-passwords.txt 2>/dev/null)}
   if [ -n "${_pw:-}" ] && curl -sk -u "admin:${_pw}" \
        "https://127.0.0.1:9200/_plugins/_ism/policies/siem-retention" 2>/dev/null | grep -q siem-retention; then
-    pass "index retention policy present"
+    _ism=$(curl -sk -u "admin:${_pw}" "https://127.0.0.1:9200/_plugins/_ism/explain/wazuh-alerts-*" 2>/dev/null)
+    _un=$(printf '%s' "$_ism" | jq '[to_entries[]|select(.key|startswith("wazuh-alerts"))|.value|select(.policy_id==null and .["index.plugins.index_state_management.policy_id"]==null)]|length' 2>/dev/null)
+    _ff=$(printf '%s' "$_ism" | jq '[.. | objects | select(.failed==true)]|length' 2>/dev/null)
+    if [ "${_un:-1}" = 0 ] && [ "${_ff:-1}" = 0 ]; then pass "retention policy present and followed by every alert index"
+    else fail "retention: ${_un:-?} alert index(es) without the policy, ${_ff:-?} failing" "They would never be deleted." "siem-retention.sh"; fi
   else
     fail "no index retention policy" \
          "Indices grow until the disk fills, and then the indexer stops writing." \

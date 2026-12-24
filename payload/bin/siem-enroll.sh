@@ -38,36 +38,24 @@ if /var/ossec/bin/manage_agents -l 2>/dev/null | grep -qw "$NAME"; then
   echo
 fi
 
+VER=$(/var/ossec/bin/wazuh-control info -v 2>/dev/null | tr -d 'v')
 cat <<EOF
   Enrol ${NAME} into group '${GROUP}'
 
-  ── On an Alpine WASP tenant (podman) ───────────────────────────────────────
-    doas ./wasp-siem-agent.sh install \\
-      --manager ${SIEM_IP} \\
-      --name ${NAME} \\
-      --group ${GROUP} \\
-      --password '${PW}'
+  On a WASP VM (10.31 or later), with wasp-siem-agent.sh copied to it:
 
-  ── On a Debian or Ubuntu guest (native package) ────────────────────────────
-    curl -sO https://packages.wazuh.com/${WAZUH_STREAM}/wazuh-install.sh
-    sudo WAZUH_MANAGER='${SIEM_IP}' WAZUH_AGENT_NAME='${NAME}' \\
-         WAZUH_AGENT_GROUP='${GROUP}' WAZUH_REGISTRATION_PASSWORD='${PW}' \\
-         bash ./wazuh-install.sh -a
+    doas sh ./wasp-siem-agent.sh install --manager ${SIEM_IP} --name ${NAME} --group ${GROUP} --version ${VER}
 
-  ── Needs to already be true ────────────────────────────────────────────────
-    The tenant can reach ${SIEM_IP} on 1514/tcp and 1515/tcp.
-    This is NOT HTTP, so WASP's Squid egress proxy does not carry it.
-    On the tenant, open it with WASP's own mechanism (it persists to
-    /etc/wp-install/egress-extra.nft, which /etc/nftables.nft includes):
+  On a Debian or Ubuntu server:
 
-      doas wp-hardening.sh egress-allow 1514 tcp
-      doas wp-hardening.sh egress-allow 1515 tcp
+    curl -fsSLO https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_${VER}-1_amd64.deb
+    sudo WAZUH_MANAGER='${SIEM_IP}' WAZUH_AGENT_NAME='${NAME}' WAZUH_AGENT_GROUP='infra' \\
+         WAZUH_REGISTRATION_PASSWORD='<the password below>' dpkg -i wazuh-agent_${VER}-1_amd64.deb
+    sudo systemctl enable --now wazuh-agent
 
-    Note those open the PORT, not the destination — WASP's egress-allow takes
-    no address. Keep the OPNsense rule narrow to ${SIEM_IP} so the tenant can
-    still only reach this manager.
+  Enrolment password:  ${PW}
 
-    Check from the tenant first:   nc -zv ${SIEM_IP} 1515
-
-  Then confirm here:   /var/ossec/bin/manage_agents -l
+  The host must reach ${SIEM_IP} on 1514 and 1515/tcp, and its address must be
+  in this server's agent networks (now: ${WASP_NETS}).
+  Then, here:  siem-health.sh
 EOF

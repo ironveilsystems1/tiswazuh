@@ -98,10 +98,11 @@ opensearchDashboards.branding:
 {END}
 """
 s = open(path).read()
-if BEGIN in s:
-    s = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", block, s, flags=re.S)
-else:
-    s = s.rstrip("\n") + "\n\n" + block
+s = re.sub(r"\n*" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", s, flags=re.S)
+# A key given twice stops the dashboard from starting, so any other branding
+# section goes first.
+s = re.sub(r"^opensearchDashboards\.branding[^\n]*\n(?:[ \t]+[^\n]*\n)*", "", s, flags=re.M)
+s = s.rstrip("\n") + "\n\n" + block
 open(path, "w").write(s)
 PY
   ok "opensearch_dashboards.yml branding block written"
@@ -131,8 +132,11 @@ PY
 
   systemctl restart wazuh-dashboard
   ok "wazuh-dashboard restarted"
-  say ""
-  say "The dashboard takes 30-60 s to come back. Then: siem-brand.sh status"
+  for _ in $(seq 1 60); do
+    [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1${URL_BASE}/app-logo.png")" = 200 ] && break
+    sleep 5
+  done
+  do_status
 }
 
 # ── status ───────────────────────────────────────────────────────────────────

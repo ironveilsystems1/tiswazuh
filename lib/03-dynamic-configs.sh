@@ -51,6 +51,9 @@ fi
 # running it before cloud-init has configured the interface fails in a way
 # that reads as a repository problem.
 #
+# Type=simple, so the rest of the boot (login, guest agent) does not wait
+# twenty minutes for it.
+#
 # It disables itself on success and leaves itself enabled on failure, so a
 # reboot retries rather than booting into a half-installed SIEM that reports
 # nothing and looks fine.
@@ -62,9 +65,7 @@ Wants=network-online.target
 ConditionPathExists=!/var/lib/siem/.installed
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
-TimeoutStartSec=0
+Type=simple
 ExecStart=/opt/siem/install-siem.sh
 StandardOutput=append:/var/log/siem-install.log
 StandardError=append:/var/log/siem-install.log

@@ -1,25 +1,73 @@
 <!--
-  wasp_rules.xml — fleet rules for WASP WordPress tenants.
+  wasp_rules.xml: rules for WASP WordPress VMs. IDs 100100-100299.
 
-  type="pcre2" appears wherever a pattern uses alternation or an anchor:
-  Wazuh's default OS_Regex engine is a simplified one that does not do
-  (a|b), and a pattern it cannot parse does not error; it simply never
-  matches, so the rule exists and is silently dead.
+  WASP (10.31 and later) writes every security event as one JSON line in
+  wasp-events.log. The rules read its two stable fields, wasp.type and
+  wasp.severity; docs/SIEM.md in the WASP repository is the contract.
 
-  Custom IDs start at 100100. Levels are chosen so that "someone changed code
-  on a tenant" outranks "someone was denied access", because the second is
-  continuous background on an internet-facing site and the first never is.
+  type="pcre2" is set wherever a pattern uses alternation or an escaped dot:
+  Wazuh's default engine reads those differently, and does not complain.
 -->
 <group name="wasp,">
 
-  <!-- ── mod_remoteip: the silent lockout ───────────────────────────────── -->
-  <rule id="100100" level="12">
-    <decoded_as>apache-remoteip-reject</decoded_as>
-    <description>WASP: mod_remoteip discarded a private client address — administrators are locked out of wp-admin on this tenant</description>
-    <group>wasp_config,pci_dss_10.6.1,</group>
+  <!-- ── WASP's own events ──────────────────────────────────────────────── -->
+  <rule id="100200" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="wasp.v" type="pcre2">^\d+$</field>
+    <description>WASP: $(wasp.msg)</description>
+  </rule>
+  <rule id="100201" level="3">
+    <if_sid>100200</if_sid>
+    <field name="wasp.severity" type="pcre2">^(info|low)$</field>
+    <description>WASP $(wasp.type): $(wasp.msg)</description>
+  </rule>
+  <rule id="100202" level="7">
+    <if_sid>100200</if_sid>
+    <field name="wasp.severity" type="pcre2">^medium$</field>
+    <description>WASP $(wasp.type): $(wasp.msg)</description>
+  </rule>
+  <rule id="100203" level="10">
+    <if_sid>100200</if_sid>
+    <field name="wasp.severity" type="pcre2">^high$</field>
+    <description>WASP $(wasp.type): $(wasp.msg)</description>
+  </rule>
+  <rule id="100204" level="13">
+    <if_sid>100200</if_sid>
+    <field name="wasp.severity" type="pcre2">^critical$</field>
+    <description>WASP $(wasp.type): $(wasp.msg)</description>
   </rule>
 
-  <!-- ── admin surface ──────────────────────────────────────────────────── -->
+  <!-- "alert" repeats, as one line, whatever WASP emailed. The event itself is
+       rated above, so the copy ranks lower: one problem, one loud alert. -->
+  <rule id="100205" level="8">
+    <if_sid>100203, 100204</if_sid>
+    <field name="wasp.type" type="pcre2">^alert$</field>
+    <description>WASP emailed: $(wasp.msg)</description>
+  </rule>
+
+  <rule id="100210" level="10">
+    <if_sid>100203</if_sid>
+    <field name="wasp.type" type="pcre2">^login\.lockout$</field>
+    <description>WASP: sign-in lockout for $(wasp.user) from $(srcip)</description>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- An update explains the file changes that follow it (100125, 100126). -->
+  <rule id="100230" level="3">
+    <if_sid>100201</if_sid>
+    <field name="wasp.type" type="pcre2">^update$</field>
+    <field name="wasp.phase" type="pcre2">^start$</field>
+    <description>WASP update started: $(wasp.component)</description>
+  </rule>
+
+  <!-- Proof that the whole path works: wasp-event.sh test on the VM. -->
+  <rule id="100299" level="3">
+    <if_sid>100201</if_sid>
+    <field name="wasp.type" type="pcre2">^siem\.test$</field>
+    <description>WASP SIEM test event $(wasp.test_id)</description>
+  </rule>
+
+  <!-- ── The admin area, from Apache's logs ─────────────────────────────── -->
   <rule id="100110" level="5">
     <if_group>apache</if_group>
     <match>client denied by server configuration</match>
@@ -27,149 +75,72 @@
     <description>WASP: admin path denied by the Apache allow list</description>
     <group>wasp_access,</group>
   </rule>
-
   <rule id="100111" level="10" frequency="8" timeframe="120">
     <if_matched_sid>100110</if_matched_sid>
-    <same_source_ip />
+    <same_srcip />
     <description>WASP: repeated admin-path denials from one address</description>
     <group>wasp_access,attack,</group>
   </rule>
-
-  <!-- A 200 on an admin path from an address that is not the management range
-       is the inverse alert, and the more important one: the gate opened. -->
-  <rule id="100112" level="12">
-    <if_group>apache</if_group>
-    <regex type="pcre2">"(GET|POST) /wp-admin/\S* HTTP\S+" 200</regex>
-    <description>WASP: successful wp-admin request — confirm the source is an administrator</description>
+  <!-- A record of who used wp-admin, not an alarm: every page an administrator
+       opens matches. The sign-in itself is the event wp.admin_login. The two
+       public entry points are left out, because visitors use them. -->
+  <rule id="100112" level="3">
+    <if_sid>31100, 31108</if_sid>
+    <id type="pcre2">^200$</id>
+    <url type="pcre2">^/wp-admin/(?!admin-ajax\.php|admin-post\.php|css/|js/|images/|load-(styles|scripts)\.php)</url>
+    <description>WASP: wp-admin page opened from $(srcip)</description>
     <group>wasp_access,</group>
   </rule>
 
-  <!-- ── file integrity: where a backdoor actually lands ────────────────── -->
-  <!-- mu-plugins outranks everything else here. A must-use plugin loads with
-       no activation step, which is why it is the place malware is dropped,
-       and it is where this fleet's one confirmed compromise was found. -->
+  <!-- ── File changes ───────────────────────────────────────────────────── -->
+  <!-- A must-use plugin loads with no activation step, so malware likes it. -->
   <rule id="100120" level="13">
     <if_group>syscheck</if_group>
-    <field name="file">wp-content/mu-plugins</field>
-    <description>WASP: must-use plugin directory changed — mu-plugins load with no activation step</description>
-    <group>wasp_integrity,pci_dss_11.5,</group>
+    <field name="file" type="pcre2">wp-content/mu-plugins/</field>
+    <description>WASP: must-use plugin changed: $(file)</description>
+    <group>wasp_fim,pci_dss_11.5,</group>
   </rule>
-
   <rule id="100121" level="10">
     <if_group>syscheck</if_group>
     <field name="file" type="pcre2">wp-content/(plugins|themes)/.*\.php$</field>
-    <description>WASP: PHP file changed under plugins or themes outside an update window</description>
-    <group>wasp_integrity,</group>
+    <description>WASP: PHP file changed outside an update: $(file)</description>
+    <group>wasp_fim,</group>
   </rule>
-
   <rule id="100122" level="12">
     <if_group>syscheck</if_group>
     <field name="file" type="pcre2">wp-config\.php$</field>
-    <description>WASP: wp-config.php changed — this file is withheld at import and should not move</description>
-    <group>wasp_integrity,</group>
+    <description>WASP: wp-config.php changed</description>
+    <group>wasp_fim,</group>
   </rule>
-
-  <!-- PHP renamed to a non-executing extension. No build process produces
-       this; it is what remediation looks like when somebody disarms malware
-       in place, and it means that tenant has a history worth reading. -->
   <rule id="100123" level="12">
     <if_group>syscheck</if_group>
     <field name="file" type="pcre2">\.php\.(bak|old|orig|disabled|suspected|txt)$</field>
-    <description>WASP: a PHP file was renamed to a non-executing extension — likely disarmed malware</description>
-    <group>wasp_integrity,</group>
+    <description>WASP: a PHP file was renamed so it cannot run, which often means disarmed malware: $(file)</description>
+    <group>wasp_fim,</group>
+  </rule>
+  <!-- The same changes within an hour of an update starting on that VM. -->
+  <rule id="100125" level="3" timeframe="3600">
+    <if_sid>100121</if_sid>
+    <if_matched_sid>100230</if_matched_sid>
+    <description>WASP: PHP file changed during an update: $(file)</description>
+    <group>wasp_fim,</group>
+  </rule>
+  <rule id="100126" level="5" timeframe="3600">
+    <if_sid>100120</if_sid>
+    <if_matched_sid>100230</if_matched_sid>
+    <description>WASP: must-use plugin changed during an update: $(file)</description>
+    <group>wasp_fim,</group>
   </rule>
 
-  <!-- ── provisioning and hardening ─────────────────────────────────────── -->
-  <rule id="100130" level="3">
-    <decoded_as>wasp-install</decoded_as>
-    <description>WASP: provisioning event</description>
-    <group>wasp_build,</group>
-  </rule>
-
-  <rule id="100131" level="10">
-    <if_sid>100130</if_sid>
-    <field name="status" type="pcre2">FAIL|ERROR</field>
-    <description>WASP: a provisioning or hardening step failed</description>
-    <group>wasp_build,</group>
-  </rule>
-
-  <!-- ── CrowdSec, recorded rather than duplicated ──────────────────────── -->
-  <!-- Wazuh is not a second enforcement point. It records what CrowdSec did
-       so a ban can be correlated with what preceded it, which is the question
-       CrowdSec's own logs cannot answer on their own. -->
-  <rule id="100140" level="5">
-    <decoded_as>crowdsec-json</decoded_as>
-    <field name="msg">Ban</field>
-    <description>WASP: CrowdSec issued a ban</description>
-    <group>wasp_crowdsec,</group>
-  </rule>
-
-  <rule id="100141" level="10" frequency="10" timeframe="300">
-    <if_matched_sid>100140</if_matched_sid>
-    <description>WASP: CrowdSec ban rate is elevated — something is being actively probed</description>
-    <group>wasp_crowdsec,</group>
-  </rule>
-
-  <!-- ── WASP's own integrity control ───────────────────────────────────── -->
-  <!-- WASP's README calls a rule on result=FAIL "the whole integration", and
-       it is right: these three lines are WASP telling the SIEM what its own
-       checksum verification found, with no agent-side script involved.
-
-       SKIP is level 5 rather than 3 on purpose. It names the files WASP's
-       checksums CANNOT cover — commercial and bespoke plugins with nothing
-       published to compare against — which is exactly where FIM has to take
-       over. A SKIP that nobody reads is a gap nobody knows they have. -->
-  <rule id="100150" level="3">
-    <decoded_as>wasp-integrity</decoded_as>
-    <description>WASP: integrity check reported</description>
-    <group>wasp_integrity,</group>
-  </rule>
-
-  <rule id="100151" level="12">
-    <if_sid>100150</if_sid>
-    <field name="result">FAIL</field>
-    <description>WASP: integrity check FAILED — files do not match what WordPress.org published</description>
-    <group>wasp_integrity,pci_dss_11.5,</group>
-  </rule>
-
-  <rule id="100152" level="5">
-    <if_sid>100150</if_sid>
-    <field name="result">SKIP</field>
-    <description>WASP: integrity check skipped components with no published checksums — FIM must cover these</description>
-    <group>wasp_integrity,</group>
-  </rule>
-
-  <!-- The Hive pins the Hive's key and withholds the report on a mismatch.
-       That is a deliberate fail-closed, and it means the fleet console stops
-       hearing from this VM — which nothing else will announce. -->
-  <rule id="100160" level="12">
-    <if_group>syslog</if_group>
-    <match>wasp-hive</match>
-    <regex type="pcre2">certificate does NOT match the pinned key</regex>
-    <description>WASP: Hive certificate pin mismatch — this VM has stopped reporting to the fleet console</description>
-    <group>wasp_hive,</group>
-  </rule>
-
-  <rule id="100161" level="7">
-    <if_group>syslog</if_group>
-    <match>wasp-hive</match>
-    <regex type="pcre2">report to \S+ failed</regex>
-    <description>WASP: Hive report failed</description>
-    <group>wasp_hive,</group>
-  </rule>
-
-  <!-- Egress drops. WASP proxies HTTP egress and drops the rest; a burst of
-       these from a tenant is a site trying to reach somewhere it should not. -->
+  <!-- ── Connections the VM's firewall refused ──────────────────────────── -->
   <rule id="100170" level="5">
-    <if_group>syslog</if_group>
     <match>nft-egress-drop</match>
     <description>WASP: outbound connection dropped by the egress policy</description>
     <group>wasp_egress,</group>
   </rule>
-
-  <rule id="100171" level="10" frequency="15" timeframe="300">
+  <rule id="100171" level="10" frequency="15" timeframe="300" ignore="900">
     <if_matched_sid>100170</if_matched_sid>
-    <description>WASP: sustained egress drops — the site is repeatedly trying to reach a blocked destination</description>
+    <description>WASP: the site keeps trying to reach a blocked destination</description>
     <group>wasp_egress,attack,</group>
   </rule>
 

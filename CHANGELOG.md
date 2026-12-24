@@ -5,6 +5,58 @@ tooling. The version is set in one place, `install.sh`, and is written to
 `/etc/siem-install/vars.sh` on the guest so a diagnostic can always say which
 build produced it.
 
+## 1.2 — made to finish, and to collect what WASP writes
+
+Read against Wazuh 4.14's own code before a first real install. 1.1 could not
+have completed one.
+
+**Would have stopped or broken the install**
+
+- The payload went into the wrong partition: Ubuntu 24.04 has a separate `/boot`
+  after the root filesystem, and the last ext4 partition was taken. The root is
+  now recognised by what is on it.
+- `wazuh-logtest -t` does not exist, so the rule check always failed.
+  `wazuh-analysisd -t` is the right command.
+- The Wazuh packages were blocked from apt before they were installed. They are
+  held afterwards instead.
+- The agent image tag `4.14` was never published. A full version is required,
+  `siem-enroll.sh` prints the right one, and the digest is pinned.
+- The agent was told the manager's address under a name the image does not read
+  (`WAZUH_MANAGER`; it is `WAZUH_MANAGER_SERVER`), so it could never connect. It
+  also lacked the rights its start-up needs.
+
+**Would have looked fine and not worked**
+
+- **A step that failed was passed over**, and its stage marked done.
+- **Old alerts were never deleted.** The policy asked for a rollover, which fails
+  on Wazuh's daily indices and leaves them stuck. Alerts are now deleted after 90
+  days, and `siem-validate.sh` checks that every index follows the policy.
+- **Tenants in the middle of the address range were refused**: the range
+  `10.20.101.0/24-10.20.110.0/24` was read as those two networks only. Ranges are
+  written `10.20.101.0-10.20.110.255` and checked.
+- **WASP's event log was not collected.** `wasp-events.log` (WASP 10.31+) is now
+  the main source, with a rule for each severity. Rules for lines that never
+  appear (AH01569, the build log, a CrowdSec log that does not exist) are gone.
+- The hourly disk warning never ran: `%` has a meaning of its own in a crontab.
+- `siem-health.sh` and `siem-validate.sh` counted the manager itself as an active
+  agent, so "no agent is connected" was never said.
+- The command printed for Debian and Ubuntu servers installed a whole second SIEM
+  on them. It installs the agent now.
+
+**New**
+
+- `siem-rules-test.sh`: sends a sample of each kind of WASP line through the
+  running manager and checks which rule answers. It runs at install.
+- `siem-mail.sh setup`: email alerts through your mail server.
+- File changes during an update are rated low; the same change with no update
+  running is rated high.
+- Opening a wp-admin page is a record (level 3), not an alarm (it was level 12).
+- The agent opens the VM's own firewall to the one SIEM address, asks for the
+  password without showing it, waits until it is connected, and sends a test event.
+- The installer refuses an address another machine already answers on, and no
+  longer holds up the VM's boot while Wazuh installs.
+- The agent no longer reports its own container's packages and settings as the VM's.
+
 ## 1.1 — aligned to WASP 10.28
 
 Built after reading how WASP actually handles Wazuh, rather than assuming.

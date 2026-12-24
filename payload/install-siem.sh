@@ -43,8 +43,14 @@ for stage in "${SIEM_DIR}"/stages/[0-9][0-9]-*.sh; do
     continue
   fi
   hdr "$name"
+  # Not `if ( ...; . "$stage" )`: bash ignores `set -e` inside a condition, so a
+  # step that failed was passed over and the stage was marked done (1.1).
+  set +e
   # shellcheck source=/dev/null
-  if ( set -euo pipefail; . "$stage" ); then
+  ( set -euo pipefail; . "$stage" )
+  rc=$?
+  set -e
+  if [ "$rc" -eq 0 ]; then
     touch "$marker"
   else
     printf '\n  Stage %s FAILED. Nothing after it has run.\n' "$name" >&2

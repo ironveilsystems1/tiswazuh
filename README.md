@@ -76,7 +76,7 @@ a rounding error.
    ┌─────────┼──────────────────────────────┐
    │         │                              │
  PROXY(10) SVCS(40)                    WP01..WP10 (101..110)
-10.20.10.10  10.20.40.20                10.20.10x.10
+10.20.10.10  10.20.40.40                10.20.10x.10
  NPMplus  ►  SIEM  ◄───── 1514/1515 ───────  WASP tenants
              │                               (wazuh-agent in podman)
          dashboard 443
@@ -112,9 +112,9 @@ Before running the installer:
 On the Proxmox node:
 
 ```sh
-git clone https://github.com/ironveilsystems1/wazuh-vm-proxmox
-cd wazuh-vm-proxmox
-./install.sh
+git clone https://github.com/ironveilsystems1/tiswazuh
+cd tiswazuh
+bash install.sh
 ```
 
 The installer prompts for everything, prints the plan, and waits for
@@ -170,30 +170,27 @@ leaves every tenant carrying a toolchain.
 WASP VMs already run podman. So the agent runs as a container:
 
 ```sh
-# on the SIEM — prints the exact command for one tenant
+# on the SIEM: prints the exact command and the password
 siem-enroll.sh wp02-tispve
 
-# on the WASP VM
-doas ./wasp-siem-agent.sh install --manager 10.20.40.20 \
-     --name wp02-tispve --group wasp --password '…'
+# on the WASP VM (10.31 or later); asks for the password
+doas sh ./wasp-siem-agent.sh install --manager 10.20.40.40 --name wp02-tispve --version 4.14.12
 ```
 
-`agent/wasp/wasp-siem-agent.sh` pins the image by digest, mounts the host log
-paths read-only, uses host networking so the agent reports the tenant's own
-address rather than a container IP, and writes an OpenRC service so it survives
-a reboot.
+`agent/wasp/wasp-siem-agent.sh` pins the image by digest, mounts the logs
+read-only, opens the VM's own firewall to this one address, waits until the agent
+is connected, sends a test event, and starts again after a reboot.
 
-What it collects from each tenant:
+What it collects from each VM:
 
 | Source | Why |
 |---|---|
-| `/home/wpuser/wp/logs/access.log` | real client IPs, post-mod_remoteip |
-| `/home/wpuser/wp/logs/error.log` | PHP fatals, authz denials |
-| `/var/log/wp-install.log` | provisioning and hardening history |
-| CrowdSec decisions | correlate bans with what preceded them |
-| File integrity on `wp-content` | the plugin/theme drift WASP's scanner cannot see between runs |
+| `wasp-events.log` | every WASP security event: scans, vulnerabilities, sign-ins, updates, backups, configuration changes |
+| `access.log`, `error.log` | requests, with the visitor's real address |
+| `/var/log/messages` | connections the VM's firewall refused |
+| File integrity on `wp-content` and `wp-config.php` | changes between WASP's own scans |
 
-`payload/rules/` carries decoders and rules for these, so a WASP tenant arrives
+`payload/rules/` carries rules for these, so a WASP tenant arrives
 with useful alerts rather than a wall of unclassified events.
 
 ---
@@ -205,7 +202,6 @@ with useful alerts rather than a wall of unclassified events.
 /usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom/images/
 /var/ossec/etc/ossec.conf                        manager config
 /var/ossec/etc/rules/wasp_rules.xml              fleet rules
-/var/ossec/etc/decoders/wasp_decoders.xml
 /opt/siem/                                       this payload, for re-runs
 /root/siem-credentials.txt                       0600, generated passwords
 ```
@@ -216,6 +212,9 @@ with useful alerts rather than a wall of unclassified events.
 |---|---|
 | `siem-validate.sh` | end-to-end check: services, ports, indexer health, branding applied, agents reporting |
 | `siem-enroll.sh <name>` | print the enrolment command for one tenant |
+| `siem-rules-test.sh` | does each kind of WASP line raise the right alert |
+| `siem-mail.sh setup` | email alerts through your mail server |
+| `siem-retention.sh [days]` | how long alerts are kept (90) |
 | `siem-brand.sh` | re-apply branding after a Wazuh upgrade, which overwrites it |
 | `siem-health.sh` | one-line status, for cron and for the service desk |
 | `siem-backup.sh` | config, rules, decoders and the filebeat/indexer settings |
@@ -233,11 +232,8 @@ for it than to rediscover the paths each time.
 WASP does not install a Wazuh agent and never has. It does two other things,
 and this repo is built to fit both:
 
-1. **WASP emits.** Its integrity control writes `wasp_integrity result=FAIL
-   component=core reason=…` to syslog at `auth.crit`/`auth.notice`/`auth.info`.
-   WASP's own README calls a Wazuh rule on `result=FAIL` "the whole
-   integration". The shared agent config collects `/var/log/messages` and
-   `payload/rules/` carries the decoder and rules for it.
+1. **WASP emits.** Every security event is one JSON line in `wasp-events.log`,
+   which the agent reads and `payload/rules/` rates by severity.
 2. **WASP Hive consumes.** The Hive polls *this* manager's API read-only —
    `/agents`, `/syscheck/{agent}`, `/sca/{agent}` — to show agent status,
    file-integrity events and SCA results beside its own data.
@@ -268,8 +264,7 @@ survivable.
 - **Not a distributed cluster.** One node, one indexer. Past roughly 100 agents
   or 90 days of retention you want a real cluster, and this is not it.
 - **Not a replacement for CrowdSec.** CrowdSec blocks at the edge; Wazuh
-  records, correlates and reports. They answer different questions, and Wazuh
-  ingesting CrowdSec's decisions is the point of running both.
+  records, correlates and reports.
 - **Does not make the agent decision for you.** The container agent is the
   right answer for Alpine WASP tenants. For a Debian or Ubuntu guest, install
   the native package.

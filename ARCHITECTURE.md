@@ -16,7 +16,7 @@
       │                                             │
 ┌─────▼──────┐  443, published              ┌───────▼────────┐
 │  NPMplus   │ ───────────────────────────► │  SIEM          │
-│ 10.20.10.10│                              │  10.20.40.20   │
+│ 10.20.10.10│                              │  10.20.40.40   │
 │  CrowdSec  │                              │  Wazuh 4.14    │
 └────────────┘                              │  all-in-one    │
                                             └───────▲────────┘
@@ -75,7 +75,7 @@ qm start
        01-wazuh          wazuh-install.sh -a, credentials to 0600
        02-branding       siem-brand.sh apply
        03-enrollment     authd password, groups wasp/proxy/infra
-       04-wasp-rules     shared agent.conf, decoders, rules, parse check, restart
+       04-wasp-rules     shared agent.conf, rules, checks, restart, sample lines
        05-retention      ISM policy, disk guard, nightly backup
   └─ marks /var/lib/siem/.installed and disables itself
 ```

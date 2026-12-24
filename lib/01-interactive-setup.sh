@@ -63,12 +63,17 @@ pvesm status -storage "$STORAGE" >/dev/null 2>&1 || msg_err "Storage '${STORAGE}
 _ask BRIDGE    "Bridge"                     "vmbr1"
 ip link show "$BRIDGE" >/dev/null 2>&1 || msg_err "Bridge '${BRIDGE}' does not exist."
 _ask VLAN      "VLAN tag (SVCS)"            "40"
-_ask SIEM_IP   "SIEM address"               "10.20.40.20"
+_ask SIEM_IP   "SIEM address"               "10.20.40.40"
 _ask SIEM_CIDR "Prefix length"              "24"
 _ask SIEM_GW   "Gateway"                    "10.20.40.1"
 _ask SIEM_DNS  "DNS resolver"               "10.20.40.1"
 _is_ip "$SIEM_IP" || msg_err "SIEM address is not an IPv4 address: ${SIEM_IP}"
 _is_ip "$SIEM_GW" || msg_err "Gateway is not an IPv4 address: ${SIEM_GW}"
+# Two machines on one address take turns answering, and neither one looks broken.
+if ping -c 2 -W 1 "$SIEM_IP" >/dev/null 2>&1; then
+  msg_err "${SIEM_IP} already answers: another machine has that address. Choose a free one."
+fi
+msg_ok "Nothing answers at ${SIEM_IP}"
 
 # The resolver is the gateway by default, and that is deliberate. A guest
 # pointed at a public resolver on a split-horizon site resolves its own
@@ -101,7 +106,19 @@ _ask MGMT_CIDR "Management source CIDR"     "10.20.1.0/24"
 # under time pressure ends up in a runbook, and this one is printed once and
 # stored 0600 on the VM where siem-enroll.sh reads it back.
 AGENT_ENROLL_PASSWORD="${AGENT_ENROLL_PASSWORD:-$(head -c 32 /dev/urandom | base64 | tr -d '/+=' | cut -c1-24)}"
-_ask WASP_NETS "WASP tenant networks"       "10.20.101.0/24-10.20.110.0/24"
+# A comma-separated list of addresses, networks (a.b.c.d/nn) and ranges
+# (first-last). 1.1 read "A/24-B/24" as the two networks A and B, so every
+# tenant between them was refused.
+_ask WASP_NETS "Agent networks"             "10.20.101.0-10.20.110.255"
+WASP_NETS=$(printf '%s' "$WASP_NETS" | tr -d ' ')
+for _n in ${WASP_NETS//,/ }; do
+  case "$_n" in
+    *-*) case "$_n" in */*) msg_err "Write a range as first-last without a prefix: 10.20.101.0-10.20.110.255 (got ${_n})" ;; esac
+         _is_ip "${_n%-*}" && _is_ip "${_n#*-}" || msg_err "Not an address range: ${_n}" ;;
+    */*) _is_ip "${_n%/*}" && [ "${_n#*/}" -ge 8 ] 2>/dev/null && [ "${_n#*/}" -le 32 ] || msg_err "Not a network: ${_n}" ;;
+    *)   _is_ip "$_n" || msg_err "Not an address: ${_n}" ;;
+  esac
+done
 
 export VMID VM_NAME TIMEZONE CORES MEMORY_MB DISK_GB STORAGE BRIDGE VLAN \
        SIEM_IP SIEM_CIDR SIEM_GW SIEM_DNS SIEM_FQDN PROXY_IP \

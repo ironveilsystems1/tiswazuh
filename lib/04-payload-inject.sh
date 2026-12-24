@@ -23,22 +23,20 @@ for _ in $(seq 1 20); do
 done
 
 # Ubuntu's cloud image is GPT with a small BIOS boot partition and a UEFI ESP
-# ahead of the root filesystem, so the root is not reliably p1. Pick the
-# largest partition that actually carries a root tree rather than assuming an
-# index — the layout has changed between LTS releases before.
+# ahead of the root filesystem, and since 24.04 a separate ext4 /boot after it.
+# So neither the first nor the last ext4 partition is reliably the root (1.1
+# took the last, and stopped on /boot). Mount each and take the one that is.
+MNT="${WORK_DIR}/mnt"
+mkdir -p "$MNT"
 ROOT_PART=""
 for p in "${NBD_DEV}"p*; do
   [ -b "$p" ] || continue
   blkid -o value -s TYPE "$p" 2>/dev/null | grep -qE '^(ext4|xfs)$' || continue
-  ROOT_PART="$p"
+  mount "$p" "$MNT" 2>/dev/null || continue
+  if [ -e "${MNT}/etc/os-release" ] && [ -d "${MNT}/usr" ]; then ROOT_PART="$p"; break; fi
+  umount "$MNT"
 done
-[ -n "$ROOT_PART" ] || { qemu-nbd -d "$NBD_DEV" >/dev/null 2>&1; msg_err "No ext4/xfs root partition found in the image."; }
-
-MNT="${WORK_DIR}/mnt"
-mkdir -p "$MNT"
-mount "$ROOT_PART" "$MNT" || msg_err "Could not mount ${ROOT_PART}."
-[ -d "${MNT}/etc" ] && [ -d "${MNT}/usr" ] \
-  || msg_err "${ROOT_PART} mounted but does not look like a root filesystem."
+[ -n "$ROOT_PART" ] || msg_err "No root filesystem found in the image."
 msg_ok "Root filesystem mounted from ${ROOT_PART}"
 
 # ── the payload ──────────────────────────────────────────────────────────────

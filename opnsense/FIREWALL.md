@@ -4,7 +4,7 @@ What has to exist on the tispve firewall before the SIEM is useful. The
 installer checks reachability and names the missing rule, but it cannot add
 these for you.
 
-Addresses below assume the defaults: SIEM on **10.20.40.20** in SVCS (VLAN 40),
+Addresses below assume the defaults: SIEM on **10.20.40.40** in SVCS (VLAN 40),
 NPMplus on **10.20.10.10** in PROXY (VLAN 10), WASP tenants on
 **10.20.101.0/24 – 10.20.110.0/24**.
 
@@ -30,7 +30,7 @@ this reason.
 
 | Alias | Type | Contents |
 |---|---|---|
-| `SIEM_HOST` | Host(s) | `10.20.40.20` |
+| `SIEM_HOST` | Host(s) | `10.20.40.40` |
 | `SIEM_AGENT_PORTS` | Port(s) | `1514`, `1515` |
 | `SIEM_MGMT_PORTS` | Port(s) | `22`, `443`, `55000` |
 | `WP_NETS` | Network(s) | `10.20.101.0/24` … `10.20.110.0/24` |
@@ -51,7 +51,9 @@ interface = 400000 band; the sequence only tiebreaks within a band).
 
 | Seq | Action | Proto | Source | Destination | Port | Description |
 |---|---|---|---|---|---|---|
-| 390 | pass | TCP | `WP_NETS` | `SIEM_HOST` | `SIEM_AGENT_PORTS` | Wazuh agent events and enrolment |
+| 387 | pass | TCP | `WP_NETS` | `SIEM_HOST` | `SIEM_AGENT_PORTS` | Wazuh agent events and enrolment |
+
+It must come **before** the rule that blocks traffic between networks.
 
 ### On PROXY — the dashboard, published like everything else
 
@@ -85,25 +87,15 @@ fails plainly if it cannot.
 
 ## On the tenant VMs
 
-WASP has its own mechanism for this, and it is the one to use — editing the
-generated ruleset by hand does not survive a hardening run:
+`wasp-siem-agent.sh install` does this itself. By hand:
 
 ```sh
-doas wp-hardening.sh egress-allow 1514 tcp
-doas wp-hardening.sh egress-allow 1515 tcp
-doas wp-hardening.sh egress-list        # confirm, and review periodically
+doas wp-hardening.sh siem-allow 10.20.40.40    # tcp/1514-1515 to this one address
+doas wp-hardening.sh siem-status
 ```
 
-That writes to `/etc/wp-install/egress-extra.nft`, which `/etc/nftables.nft`
-includes, and applies it to the live ruleset at the same time — WASP does both
-deliberately, because doing only one is either lost on reboot or a change that
-appears to have had no effect.
-
-**`egress-allow` takes a port, not a destination.** Opening 1514 opens it to
-anywhere, and WASP says so when you run it: *"Every port opened here is one
-more way out for a compromised site."* The OPNsense rule above is therefore
-not belt-and-braces — it is the only thing keeping a tenant's 1514 limited to
-the SIEM. Keep it narrow to `SIEM_HOST`.
+It is kept across reboots. Do not use `egress-allow 1514`: that opens the port to
+every address.
 
 ---
 
@@ -156,8 +148,8 @@ dashboard the same way external ones do, through NPMplus. Leave PTR unticked.
 From a WASP tenant:
 
 ```sh
-nc -zv 10.20.40.20 1515      # enrolment
-nc -zv 10.20.40.20 1514      # events
+nc -zv 10.20.40.40 1515      # enrolment
+nc -zv 10.20.40.40 1514      # events
 ```
 
 From the SIEM, after enrolling one:

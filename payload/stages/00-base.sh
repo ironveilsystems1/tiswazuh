@@ -11,7 +11,16 @@ _mm=$(sysctl -n vm.max_map_count)
 [ "${_mm:-0}" -ge 262144 ] || die "vm.max_map_count is ${_mm}; the indexer will fail its bootstrap check"
 ok "vm.max_map_count ${_mm}"
 
+# cloud-init brings the network up, and Ubuntu starts its own apt runs on first
+# boot. Wait for the one and queue behind the other.
+for _i in $(seq 1 60); do
+  curl -fsS -m 5 -o /dev/null https://packages.wazuh.com/key/GPG-KEY-WAZUH 2>/dev/null && break
+  [ "$_i" = 60 ] && die "packages.wazuh.com is not reachable after 5 minutes: check the gateway, the resolver and the firewall's outbound rule"
+  sleep 5
+done
+ok "internet reachable"
 export DEBIAN_FRONTEND=noninteractive
+echo 'DPkg::Lock::Timeout "900";' > /etc/apt/apt.conf.d/90-siem-lock
 apt-get update -qq
 apt-get install -y -qq curl gnupg apt-transport-https jq nftables chrony \
                       unattended-upgrades qemu-guest-agent >/dev/null
@@ -25,16 +34,11 @@ ok "base packages"
 # 1514/1515 are open to the agent networks only, 443/22/55000 to management and
 # the proxy. 9200 is absent on purpose: the indexer binds to localhost and
 # nothing outside this host has any business talking to it.
-_agents=""
-IFS='-' read -ra _nets <<< "${WASP_NETS}"
-for n in "${_nets[@]}"; do _agents="${_agents} ${n},"; done
-_agents="${_agents%,}"
-
 cat > /etc/nftables.conf <<NFT
 #!/usr/sbin/nft -f
 flush ruleset
 table inet filter {
-  set agent_nets { type ipv4_addr; flags interval; elements = { ${_agents// /} } }
+  set agent_nets { type ipv4_addr; flags interval; elements = { ${WASP_NETS} } }
   set mgmt_nets  { type ipv4_addr; flags interval; elements = { ${MGMT_CIDR}, ${PROXY_IP}/32 } }
 
   chain input {
@@ -59,7 +63,8 @@ ok "nftables loaded (agents ${WASP_NETS}; mgmt ${MGMT_CIDR} and ${PROXY_IP})"
 # sshd: keys only. cloud-init installed the operator's key; a password login
 # path here would be the weakest thing on a host whose job is watching for
 # weak things.
-cat > /etc/ssh/sshd_config.d/99-siem.conf <<'SSHD'
+# 00-, because sshd keeps the FIRST value it reads and cloud-init writes 50-.
+cat > /etc/ssh/sshd_config.d/00-siem.conf <<'SSHD'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
@@ -73,12 +78,4 @@ cat > /etc/apt/apt.conf.d/20auto-upgrades <<'AUTO'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 AUTO
-# Wazuh's own packages are held back from unattended upgrades deliberately. An
-# indexer that upgrades itself at 06:00 and fails a bootstrap check is an
-# outage nobody is awake for, and Wazuh component versions must move together.
-cat > /etc/apt/preferences.d/99-wazuh-hold <<'HOLD'
-Package: wazuh-manager wazuh-indexer wazuh-dashboard filebeat
-Pin: release *
-Pin-Priority: -1
-HOLD
-ok "unattended security updates on; Wazuh components pinned out of them"
+ok "unattended security updates on"

@@ -17,7 +17,7 @@ echo
 echo "── xml ──────────────────────────────────────────────────"
 python3 -I - <<'PY' || fail=1
 import xml.etree.ElementTree as ET, sys
-for f in ["payload/rules/wasp_decoders.xml", "payload/rules/wasp_rules.xml"]:
+for f in ["payload/rules/wasp_rules.xml"]:
     try:
         ET.fromstring("<wrap>" + open(f).read() + "</wrap>")
         print(f"  ok   {f}")
@@ -28,6 +28,7 @@ PY
 echo
 echo "── checks ───────────────────────────────────────────────"
 for c in test/check-*.py; do python3 -I "$c" || fail=1; done
+bash test/test-parts.sh || fail=1
 
 echo
 [ "$fail" -eq 0 ] && echo "ALL CHECKS PASSED" || echo "CHECKS FAILED"

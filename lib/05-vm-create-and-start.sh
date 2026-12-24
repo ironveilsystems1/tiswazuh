@@ -31,8 +31,7 @@ msg_ok "VM ${VMID} created"
 # look like a Wazuh problem and are a hypervisor setting.
 
 qm set "$VMID" --efidisk0 "${STORAGE}:0,efitype=4m,pre-enrolled-keys=0" >/dev/null
-qm importdisk "$VMID" "$WORK_IMG" "$STORAGE" --format qcow2 >/dev/null 2>&1 \
-  || qm importdisk "$VMID" "$WORK_IMG" "$STORAGE" >/dev/null
+qm importdisk "$VMID" "$WORK_IMG" "$STORAGE" >/dev/null
 _disk=$(qm config "$VMID" | awk -F': *' '/^unused0:/ {print $2}')
 [ -n "$_disk" ] || msg_err "Disk import produced no unused0 entry; check 'qm config ${VMID}'."
 qm set "$VMID" --scsi0 "${_disk},discard=on,iothread=1,ssd=1" >/dev/null

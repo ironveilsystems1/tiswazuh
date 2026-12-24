@@ -41,6 +41,14 @@ if [ -f /root/wazuh-install-files.tar ] && [ ! -s /root/siem-credentials.txt ]; 
   ok "credentials written to /root/siem-credentials.txt (0600)"
 fi
 
+chmod 700 /root/wazuh-install-files 2>/dev/null || true
+
+# Held, so an unattended upgrade cannot move one component at 06:00 without the
+# others. Held only now: 1.1 blocked the packages before they were installed.
+#   To upgrade: apt-mark unhold <these>, upgrade, siem-brand.sh apply.
+apt-mark hold wazuh-manager wazuh-indexer wazuh-dashboard filebeat >/dev/null
+ok "Wazuh components held out of unattended upgrades"
+
 for svc in wazuh-indexer wazuh-manager wazuh-dashboard filebeat; do
   systemctl is-enabled "$svc" >/dev/null 2>&1 || systemctl enable "$svc" >/dev/null 2>&1 || true
   systemctl is-active  "$svc" >/dev/null 2>&1 || warn "${svc} is not active yet"
