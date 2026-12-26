@@ -60,10 +60,22 @@ It must come **before** the rule that blocks traffic between networks.
 | Seq | Action | Proto | Source | Destination | Port | Description |
 |---|---|---|---|---|---|---|
 | 395 | pass | TCP | `NPM_HOST` | `SIEM_HOST` | `443` | NPMplus to the SIEM dashboard |
+| 396 | pass | TCP | `NPM_HOST` | `SIEM_HOST` | `SIEM_AGENT_PORTS` | NPMplus's own Wazuh agent |
 
 The dashboard is never published directly. It goes through NPMplus like
 Zammad and MeshCentral, so it inherits the same certificate handling, the same
 CrowdSec bouncer and the same access logging.
+
+Give that host an access list in NPMplus: `10.20.1.0/24` and `100.64.0.0/10`, all
+others denied. Not `10.0.0.0/8`: the client sites can reach the proxy too, and a
+hacked site has no business at the SIEM's sign-in page.
+
+The Proxmox host needs the same rule for its agent, from the address it uses towards the SIEM
+(`ip route get 10.20.40.40` on the host shows it), unless it has an address in the SIEM's own network.
+
+For the agent, the proxy's address must also be in the SIEM's agent networks: answer
+`10.20.101.0-10.20.110.255,10.20.10.10` at install, or on a running SIEM add it to
+`agent_nets` in `/etc/nftables.conf`, then `nft -f /etc/nftables.conf`.
 
 ### On MGMT — administration
 
@@ -74,6 +86,12 @@ CrowdSec bouncer and the same access logging.
 `10.20.1.254/32` must be in `MGMT_LOCAL` — NetBird masquerades remote
 administration onto the routing peer's inside address, so that is the source
 the SIEM actually sees, not the NetBird overlay address.
+
+Over NetBird, `https://10.20.40.40` works as soon as the NetBird network covers it.
+For the name to work there too, it must resolve to the **proxy's inside address**
+(`10.20.10.10`), not the public one: with the public address the visit arrives
+from the internet and the access list refuses it. A certificate for a name with an
+inside address needs the DNS challenge.
 
 ### Egress
 

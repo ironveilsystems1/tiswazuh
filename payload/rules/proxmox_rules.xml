@@ -1,0 +1,87 @@
+<!--
+  The Proxmox host. Wazuh's own rules (87200-87203) cover its sign-ins and
+  password guessing; these add backups, tasks, disks and settings.
+  IDs 100350-100399. The wording is pve-manager's own (PVE/VZDump.pm).
+-->
+<group name="proxmox-ve,">
+
+  <rule id="100350" level="0">
+    <program_name type="pcre2">^(pvescheduler|vzdump)$</program_name>
+    <description>Proxmox: scheduled work</description>
+  </rule>
+
+  <!-- ── Backups ────────────────────────────────────────────────────────── -->
+  <rule id="100351" level="10">
+    <if_sid>87200, 100350</if_sid>
+    <regex type="pcre2">ERROR: (Backup of VM \d+ failed|Backup job failed)</regex>
+    <description>Proxmox: a backup FAILED</description>
+    <group>backup,</group>
+  </rule>
+  <rule id="100352" level="10">
+    <if_sid>87200, 100350</if_sid>
+    <match>Backup job finished with errors</match>
+    <description>Proxmox: the backup job finished with errors</description>
+    <group>backup,</group>
+  </rule>
+  <rule id="100353" level="3">
+    <if_sid>87200, 100350</if_sid>
+    <match>Backup job finished successfully</match>
+    <description>Proxmox: every backup of the job finished</description>
+    <group>backup,</group>
+  </rule>
+
+  <!-- ── What people start ──────────────────────────────────────────────── -->
+  <rule id="100355" level="5">
+    <if_sid>87200</if_sid>
+    <regex type="pcre2">starting task UPID:(?:[^:]*:){4}(?:vncshell|termproxy|spiceshell)::</regex>
+    <description>Proxmox: a shell on the host was opened from the web page</description>
+    <group>proxmox_task,</group>
+  </rule>
+  <rule id="100356" level="8">
+    <if_sid>87200</if_sid>
+    <regex type="pcre2">starting task UPID:(?:[^:]*:){4}(?:qmdestroy|vzdestroy|qmrollback|vzrollback):</regex>
+    <description>Proxmox: a guest is being deleted or rolled back</description>
+    <group>proxmox_task,</group>
+  </rule>
+
+  <!-- ── Disks ──────────────────────────────────────────────────────────── -->
+  <rule id="100360" level="12">
+    <program_name type="pcre2">^smartd$</program_name>
+    <regex type="pcre2">FAILED SMART|Currently unreadable|Offline uncorrectable|FAILURE PREDICTION|Failed SMART usage</regex>
+    <description>Proxmox: a disk reports that it is failing</description>
+    <group>hardware,</group>
+  </rule>
+  <rule id="100361" level="12">
+    <program_name type="pcre2">^mdadm$</program_name>
+    <regex type="pcre2">Fail event|DegradedArray event|DeviceDisappeared event</regex>
+    <description>Proxmox: a disk dropped out of the array</description>
+    <group>hardware,</group>
+  </rule>
+
+  <!-- ── Settings. syscheck: see wasp_rules.xml ─────────────────────────── -->
+  <rule id="100370" level="3">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^/etc/pve/</field>
+    <description>Proxmox: setting changed: $(file)</description>
+    <group>proxmox_fim,syscheck,</group>
+  </rule>
+  <rule id="100371" level="10">
+    <if_sid>100370</if_sid>
+    <field name="file" type="pcre2">^/etc/pve/(user|domains)\.cfg$</field>
+    <description>Proxmox: users, tokens or permissions changed</description>
+    <group>proxmox_fim,syscheck,account_changed,</group>
+  </rule>
+  <rule id="100372" level="8">
+    <if_sid>100370</if_sid>
+    <field name="file" type="pcre2">^/etc/pve/(firewall/|jobs\.cfg$|storage\.cfg$)</field>
+    <description>Proxmox: firewall, backup jobs or storage changed: $(file)</description>
+    <group>proxmox_fim,syscheck,</group>
+  </rule>
+  <rule id="100373" level="12">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^(/etc/pve/priv/authorized_keys|/root/\.ssh/(authorized_keys|config))$</field>
+    <description>Proxmox: who can sign in as root with a key changed</description>
+    <group>proxmox_fim,syscheck,account_changed,</group>
+  </rule>
+
+</group>

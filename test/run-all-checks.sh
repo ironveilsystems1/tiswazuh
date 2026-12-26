@@ -10,14 +10,16 @@ for f in install.sh lib/*.sh payload/install-siem.sh payload/stages/*.sh payload
 done
 # The agent script runs on Alpine, where /bin/sh is BusyBox ash, not bash.
 # Checking it with bash would accept bashisms that fail on the host it is for.
+sh -n agent/npmplus/npmplus-siem-agent.sh || { echo "  SYNTAX agent/npmplus/npmplus-siem-agent.sh"; fail=1; }
+sh -n agent/proxmox/pve-siem-agent.sh || { echo "  SYNTAX agent/proxmox/pve-siem-agent.sh"; fail=1; }
 sh -n agent/wasp/wasp-siem-agent.sh || { echo "  SYNTAX agent/wasp/wasp-siem-agent.sh"; fail=1; }
-echo "  ok   $(ls install.sh lib/*.sh payload/install-siem.sh payload/stages/*.sh payload/bin/*.sh agent/wasp/*.sh | wc -l) scripts parse"
+echo "  ok   $(ls install.sh lib/*.sh payload/install-siem.sh payload/stages/*.sh payload/bin/*.sh agent/*/*.sh | wc -l) scripts parse"
 
 echo
 echo "── xml ──────────────────────────────────────────────────"
 python3 -I - <<'PY' || fail=1
-import xml.etree.ElementTree as ET, sys
-for f in ["payload/rules/wasp_rules.xml"]:
+import glob, xml.etree.ElementTree as ET, sys
+for f in sorted(glob.glob("payload/rules/*.xml") + glob.glob("payload/shared/*.conf")):
     try:
         ET.fromstring("<wrap>" + open(f).read() + "</wrap>")
         print(f"  ok   {f}")

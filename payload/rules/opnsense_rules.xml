@@ -1,0 +1,36 @@
+<!--
+  The OPNsense firewall, through its own plugin os-wazuh-agent.
+  IDs 100400-100449. The wording is OPNsense's own (src/www/authgui.inc).
+-->
+<group name="opnsense,">
+
+  <rule id="100400" level="0">
+    <program_name type="pcre2">^audit$</program_name>
+    <description>OPNsense: audit log</description>
+  </rule>
+  <rule id="100401" level="5">
+    <if_sid>100400</if_sid>
+    <regex type="pcre2">Successful login for user '</regex>
+    <description>OPNsense: somebody signed in to the firewall</description>
+    <group>authentication_success,</group>
+  </rule>
+  <rule id="100402" level="6">
+    <if_sid>100400</if_sid>
+    <regex type="pcre2">Web GUI authentication error for '</regex>
+    <description>OPNsense: failed sign-in to the firewall</description>
+    <group>authentication_failed,</group>
+  </rule>
+  <rule id="100403" level="12" frequency="5" timeframe="300" ignore="600">
+    <if_matched_sid>100402</if_matched_sid>
+    <description>OPNsense: repeated failed sign-ins to the firewall</description>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <rule id="100410" level="8">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^/conf/config\.xml$</field>
+    <description>OPNsense: the firewall's configuration changed</description>
+    <group>opnsense_fim,syscheck,</group>
+  </rule>
+
+</group>

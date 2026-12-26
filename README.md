@@ -190,6 +190,36 @@ What it collects from each VM:
 | `/var/log/messages` | connections the VM's firewall refused |
 | File integrity on `wp-content` and `wp-config.php` | changes between WASP's own scans |
 
+### And NPMplus
+
+The proxy sees every site and service, the ones without an agent of their own
+included. On the machine it runs on (Docker):
+
+```sh
+sh ./npmplus-siem-agent.sh install --manager 10.20.40.40 --version 4.14.12
+```
+
+It reads the access and error logs and watches the proxy's settings. It does not
+restart NPMplus or CrowdSec, and is not given the certificates' keys. Firewall
+rules: `opnsense/FIREWALL.md`.
+
+### And the Proxmox host
+
+What happens there happens to every site: a backup that fails, a disk that dies, somebody
+deleting a guest. Here the agent is Wazuh's own Debian package, on the host itself:
+
+```sh
+sh ./pve-siem-agent.sh install --manager 10.20.40.40 --version 4.14.12
+```
+
+It is held at that version, so the host's own updates do not move it. The SIEM cannot run
+commands through it. Other Debian and Ubuntu machines can use the same script with
+`--group default`.
+
+### And the firewall
+
+OPNsense's own plugin: `opnsense/WAZUH-AGENT.md`.
+
 `payload/rules/` carries rules for these, so a WASP tenant arrives
 with useful alerts rather than a wall of unclassified events.
 
@@ -202,6 +232,10 @@ with useful alerts rather than a wall of unclassified events.
 /usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom/images/
 /var/ossec/etc/ossec.conf                        manager config
 /var/ossec/etc/rules/wasp_rules.xml              fleet rules
+/var/ossec/etc/rules/npmplus_rules.xml           reverse proxy rules (decoder: ../decoders/)
+/var/ossec/etc/rules/proxmox_rules.xml           Proxmox host rules
+/var/ossec/etc/rules/opnsense_rules.xml          firewall rules
+/var/ossec/etc/shared/<group>/agent.conf         what each kind of machine sends
 /opt/siem/                                       this payload, for re-runs
 /root/siem-credentials.txt                       0600, generated passwords
 ```
@@ -212,7 +246,8 @@ with useful alerts rather than a wall of unclassified events.
 |---|---|
 | `siem-validate.sh` | end-to-end check: services, ports, indexer health, branding applied, agents reporting |
 | `siem-enroll.sh <name>` | print the enrolment command for one tenant |
-| `siem-rules-test.sh` | does each kind of WASP line raise the right alert |
+| `siem-update.sh check\|apply <folder>` | bring this SIEM to a newer release of this repository, undone if a test fails |
+| `siem-rules-test.sh` | does each kind of line raise the right alert |
 | `siem-mail.sh setup` | email alerts through your mail server |
 | `siem-retention.sh [days]` | how long alerts are kept (90) |
 | `siem-brand.sh` | re-apply branding after a Wazuh upgrade, which overwrites it |
@@ -258,6 +293,37 @@ WASP's Hive connector is documented as *written against the documented Wazuh
 real test, so expect to find something — the Hive shows the connector's last
 error verbatim rather than failing silently, which is what makes that
 survivable.
+
+## Updating a running SIEM
+
+On the SIEM, as root:
+
+```sh
+mkdir -p tiswazuh && cd tiswazuh &&
+curl -fsSL https://github.com/ironveilsystems1/tiswazuh/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+bash payload/bin/siem-update.sh check .
+bash payload/bin/siem-update.sh apply .
+```
+
+The manager restarts once, for about a minute. Agents keep their events meanwhile.
+
+## What Wazuh can do that is off here, and why
+
+| Feature | Why |
+|---|---|
+| Active response (Wazuh blocks an address by itself) | CrowdSec does this at the proxy already. Two things that ban make a wrong ban hard to undo |
+| Package list and vulnerability detection on WASP VMs | The agent runs in a container and would describe that. Alpine is not on Wazuh's list either. WASP scans the VM, its images and its plugins and sends what it finds |
+| Benchmark checks (SCA) on WASP VMs | The same reason. On for the Proxmox host |
+| VirusTotal | It sends file fingerprints of clients' sites to a third party. WASP compares the files with their published copies instead |
+| Watching Docker or Podman | Whoever can read that socket controls the machine |
+
+## The next Wazuh
+
+5.0 came out on 15 December 2026. It **does not load rules and decoders written for 4.x**,
+renames its folders, and is a new installation with the data moved over, not an upgrade.
+On the day of such an upgrade every rule here would be silent. This repository stays on
+4.14 and holds the packages until its rules are rewritten and tested.
+[Release notes](https://documentation.wazuh.com/current/release-notes/release-5-0-0.html).
 
 ## What this does not do
 

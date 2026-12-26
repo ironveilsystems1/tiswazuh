@@ -1,0 +1,75 @@
+<!--
+  The reverse proxy (NPMplus). It sees every site and service behind it, the ones
+  without an agent of their own included. IDs 100300-100349.
+-->
+<group name="npmplus,web,">
+
+  <!-- Refused and missing pages: too many to keep one by one. Counted below. -->
+  <rule id="100300" level="0">
+    <if_sid>31101</if_sid>
+    <decoded_as>npmplus-access</decoded_as>
+    <description>NPMplus: page refused or missing</description>
+  </rule>
+  <rule id="100301" level="6" frequency="40" timeframe="120">
+    <if_matched_sid>100300</if_matched_sid>
+    <same_srcip />
+    <description>NPMplus: $(srcip) is probing: many refused or missing pages, last on $(npm.host)</description>
+    <group>recon,</group>
+  </rule>
+
+  <!-- The site or service behind the proxy does not answer. -->
+  <rule id="100305" level="4">
+    <if_sid>31100, 31120, 31121, 31122</if_sid>
+    <decoded_as>npmplus-access</decoded_as>
+    <id type="pcre2">^50[234]$</id>
+    <description>NPMplus: no answer from the server behind $(npm.host)</description>
+    <group>npmplus_backend,</group>
+  </rule>
+  <rule id="100306" level="10" frequency="10" timeframe="120" ignore="600">
+    <if_matched_sid>100305</if_matched_sid>
+    <same_field>npm.host</same_field>
+    <description>NPMplus: $(npm.host) is down</description>
+    <group>npmplus_backend,service_availability,</group>
+  </rule>
+
+  <!-- CrowdSec at the proxy. A banned address keeps trying: one alert in 25. -->
+  <rule id="100310" level="0">
+    <if_sid>31300</if_sid>
+    <match>[Crowdsec] denied</match>
+    <description>NPMplus: request refused by CrowdSec</description>
+  </rule>
+  <rule id="100311" level="6">
+    <if_sid>100310</if_sid>
+    <match>by appsec</match>
+    <description>NPMplus: attack refused by the CrowdSec request filter</description>
+    <group>attack,npmplus_blocked,</group>
+  </rule>
+  <rule id="100312" level="4" frequency="25" timeframe="300">
+    <if_matched_sid>100310</if_matched_sid>
+    <same_srcip />
+    <description>NPMplus: a banned address keeps trying: $(srcip)</description>
+    <group>npmplus_blocked,</group>
+  </rule>
+  <!-- What CrowdSec's module says about itself at each reload, marked [error]. -->
+  <rule id="100314" level="0">
+    <if_sid>31301</if_sid>
+    <match>crowdsec.lua</match>
+    <regex type="pcre2">init\(\): </regex>
+    <description>NPMplus: CrowdSec module started</description>
+  </rule>
+  <rule id="100315" level="10">
+    <if_sid>31300</if_sid>
+    <match>[emerg]</match>
+    <description>NPMplus: nginx could not start or reload</description>
+    <group>service_availability,</group>
+  </rule>
+
+  <!-- What the proxy sends where, and what it lets in. syscheck: see wasp_rules.xml. -->
+  <rule id="100320" level="8">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^/host/npmplus/</field>
+    <description>NPMplus: proxy setting changed: $(file)</description>
+    <group>npmplus_fim,syscheck,</group>
+  </rule>
+
+</group>

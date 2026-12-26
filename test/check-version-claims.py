@@ -28,7 +28,7 @@ st = stream.group(1)
 for doc in ("README.md", "CHANGELOG.md", "ARCHITECTURE.md"):
     txt = open(os.path.join(root, doc)).read()
     for m in re.finditer(r"Wazuh (\d+\.\d+)", txt):
-        if m.group(1) != st:
+        if m.group(1) != st and m.group(1) != "5.0":   # 5.0 is named as what this is not
             problems.append(f"{doc}: mentions Wazuh {m.group(1)}, install.sh pins {st}")
 
 if problems:

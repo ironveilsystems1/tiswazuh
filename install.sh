@@ -19,13 +19,16 @@ set -euo pipefail
 # the guest, and reported by siem-validate.sh. A diagnostic that cannot say
 # which build produced it cannot be reasoned about: WASP learned that the
 # expensive way, with two VMs of different vintages and the same symptom.
-SIEM_RELEASE="1.4"
-SIEM_VERSION="1.4"
-SIEM_VERSION_NOTE="File changes show on the file integrity pages, and IPv6 housekeeping raises no alerts"
+SIEM_RELEASE="1.6"
+SIEM_VERSION="1.6"
+SIEM_VERSION_NOTE="The Proxmox host and the firewall report too, and a running SIEM can be updated"
 
 # Wazuh major stream. The installer pins the stream, not the patch: Wazuh's
 # own install script resolves the newest patch within it, and pinning a patch
 # here means the tree goes stale silently the first time they ship a fix.
+#
+# Not 5.0 (15 December 2026): it does not load 4.x rules and decoders, renames
+# its folders and has no in-place upgrade. Every rule here would be silent.
 WAZUH_STREAM="4.14"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

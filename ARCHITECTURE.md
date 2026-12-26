@@ -75,7 +75,7 @@ qm start
        01-wazuh          wazuh-install.sh -a, credentials to 0600
        02-branding       siem-brand.sh apply
        03-enrollment     authd password, groups wasp/proxy/infra
-       04-wasp-rules     shared agent.conf, rules, checks, restart, sample lines
+       04-wasp-rules     shared agent.conf (WASP, NPMplus), rules, checks, restart, sample lines
        05-retention      ISM policy, disk guard, nightly backup
   └─ marks /var/lib/siem/.installed and disables itself
 ```

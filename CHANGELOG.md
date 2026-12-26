@@ -5,6 +5,45 @@ tooling. The version is set in one place, `install.sh`, and is written to
 `/etc/siem-install/vars.sh` on the guest so a diagnostic can always say which
 build produced it.
 
+## 1.6 — the machines under the sites
+
+- **The Proxmox host reports**, with `agent/proxmox/pve-siem-agent.sh`: failed backups,
+  failing disks, sign-ins and password guessing, a shell opened from the web page, guests
+  deleted or rolled back, and changes to users, permissions, firewall, storage and who can
+  sign in with a key. Wazuh also lists its packages with known flaws and checks its settings
+  against the CIS benchmark for Debian.
+- **The firewall reports**, with OPNsense's own plugin: sign-ins, repeated failures and
+  every saved change. How: `opnsense/WAZUH-AGENT.md`.
+- **Alerts only a SIEM can give:** one address locked out three times in an hour, counted
+  across all sites; a machine that stopped reporting; malware, with the site and the file
+  in the headline; a site's weekly proof that its backup restores (WASP 10.66).
+- **A running SIEM can be updated**: `siem-update.sh check`, then `apply`. Rules used to
+  be copied by hand. It checks them, restarts the manager once, tests every kind of line,
+  and puts the old ones back if anything is wrong.
+- Not Wazuh 5.0, released on 15 December 2026: it does not load rules written for 4.x.
+  See README, "The next Wazuh".
+- The new rules have been checked against the wording in Proxmox's and OPNsense's source
+  and lines from a real Proxmox host. They have not run in a Wazuh manager yet; the first
+  `siem-update.sh apply` does that and undoes itself if one is wrong.
+
+## 1.5 — the reverse proxy reports too
+
+Installed on the first real fleet: six WASP sites and the NPMplus in front of them.
+
+- **An agent for NPMplus**, `agent/npmplus/npmplus-siem-agent.sh`. The proxy sees every
+  site and service behind it, the ones without an agent included. It runs beside
+  NPMplus in Docker and restarts nothing.
+- **Alerts from the proxy**: attacks its CrowdSec request filter refused, addresses
+  that probe or keep trying after a ban, a site that stops answering, and changed
+  proxy settings. Single 404s and bans raise no alert.
+- NPMplus's access log has a format of its own, which Wazuh takes for the Zeus web
+  server's. The agent marks each line, and a decoder reads it.
+- The proxy's address belongs in the agent networks, and OPNsense needs a rule for
+  1514-1515 from it. Both are in `opnsense/FIREWALL.md`, with how to use the dashboard
+  over NetBird.
+- Measured: a WASP VM is connected in about 65 seconds, and its agent uses 23 to 30 MB of
+  memory. The SIEM used 3 of its 8 GB with seven agents.
+
 ## 1.4 — file changes where you look for them
 
 - **WASP's file-change alerts were missing from the file integrity pages.** Those

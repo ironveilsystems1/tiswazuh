@@ -52,6 +52,35 @@
     <group>authentication_failures,</group>
   </rule>
 
+  <!-- ── What only the SIEM can see: several sites at once ───────────────── -->
+  <!-- global_frequency counts across agents. Without it each site is counted
+       alone, and an address that tries one site after another is never seen. -->
+  <rule id="100211" level="12" frequency="3" timeframe="3600" ignore="3600">
+    <if_matched_sid>100210</if_matched_sid>
+    <same_srcip />
+    <global_frequency />
+    <description>WASP: $(srcip) was locked out three times in an hour, across the sites</description>
+    <group>authentication_failures,attack,</group>
+  </rule>
+  <rule id="100212" level="13">
+    <if_sid>100204</if_sid>
+    <field name="wasp.type" type="pcre2">^malware\.finding$</field>
+    <description>WASP: malware on $(wasp.host): $(wasp.file)</description>
+    <group>malware,</group>
+  </rule>
+  <rule id="100214" level="3">
+    <if_sid>100201</if_sid>
+    <field name="wasp.type" type="pcre2">^selftest\.result$</field>
+    <description>WASP: $(wasp.host) restored its newest backup and checked it</description>
+    <group>backup,</group>
+  </rule>
+  <!-- An attacker's first step can be to silence the agent. So can a crash. -->
+  <rule id="100215" level="10">
+    <if_sid>504</if_sid>
+    <description>A machine stopped reporting to the SIEM</description>
+    <group>service_availability,</group>
+  </rule>
+
   <!-- An update explains the file changes that follow it (100125, 100126). -->
   <rule id="100230" level="3">
     <if_sid>100201</if_sid>
